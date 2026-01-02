@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MTR Real-Time Arrival Times</title>
+    <style>
+        :root {
+            --color-ael: #00888A;
+            --color-drl: #F173AC;
+            --color-eal: #53B7E8;
+            --color-isl: #007DC5;
+            --color-ktl: #00AB4E;
+            --color-sil: #BAC429;
+            --color-tkl: #7D499D;
+            --color-twl: #ED1D24;
+            --color-tml: #923011;
+            --color-tcl: #F7943E;
+        }
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background: #f5f5f5;
+        }
+        header {
+            text-align: center;
+            padding: 20px;
+            background: white;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .logo {
+            height: 60px;
+        }
+        #search-bar {
+            max-width: 600px;
+            margin: 20px auto;
+            padding: 0 20px;
+        }
+        #search-input {
+            width: 100%;
+            padding: 12px;
+            font-size: 16px;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+        }
+        #sidebar {
+            background: white;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            overflow-y: auto;
+            height: calc(100vh - 140px);
+        }
+        .line-header {
+            cursor: pointer;
+            padding: 15px;
+            font-weight: bold;
+            border-bottom: 1px solid #ddd;
+            transition: background 0.3s;
+        }
+        .line-header:hover {
+            opacity: 0.9;
+        }
+        .station-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.4s ease;
+        }
+        .station-list.open {
+            max-height: 2000px; /* increased for longer lines */
+        }
+        .station-list li {
+            cursor: pointer;
+            padding: 12px 20px;
+            border-bottom: 1px solid #eee;
+            transition: background 0.3s;
+        }
+        .station-list li:hover {
+            background: #f0f0f0;
+        }
+        /* Modal */
+        #modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.6);
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+        #modal-content {
+            background: white;
+            width: 90%;
+            max-width: 600px;
+            max-height: 90vh;
+            overflow-y: auto;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+        #modal-header {
+            padding: 20px;
+            border-bottom: 1px solid #eee;
+            position: relative;
+        }
+        #close-modal {
+            position: absolute;
+            top: 10px;
+            right: 20px;
+            font-size: 30px;
+            cursor: pointer;
+            color: #999;
+        }
+        #modal-body {
+            padding: 20px;
+        }
+        .direction {
+            margin-bottom: 30px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            background: #fafafa;
+        }
+        .direction h3 {
+            margin-top: 0;
+        }
+        .train-info {
+            background: white;
+            border: 1px solid #ccc;
+            padding: 12px;
+            margin-bottom: 10px;
+            border-radius: 5px;
+        }
+        .loading {
+            text-align: center;
+            color: #666;
+            padding: 40px;
+        }
+        .timestamp {
+            font-size: small;
+            color: #666;
+            text-align: center;
+            margin-top: 20px;
+        }
+        @media (min-width: 768px) {
+            #main {
+                display: flex;
+            }
+            #sidebar {
+                width: 350px;
+                height: calc(100vh - 140px);
+            }
+            #content {
+                flex: 1;
+                padding: 20px;
+            }
+        }
+        @media (max-width: 767px) {
+            #sidebar {
+                height: auto;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <img src="https://mtrtungchunglineextension.hk/wp-content/themes/mtr1/assets/image/MTR_logo.svg" alt="MTR Logo" class="logo">
+    </header>
+
+    <div id="search-bar">
+        <input type="text" id="search-input" placeholder="Search for a station (e.g. Admiralty, TKO)...">
+    </div>
+
+    <div id="main">
+        <div id="sidebar">
+            <!-- Lines populated by JS -->
+        </div>
+    </div>
+
+    <!-- Modal -->
+    <div id="modal">
+        <div id="modal-content">
+            <div id="modal-header">
+                <span id="close-modal">&times;</span>
+                <h2 id="modal-title"></h2>
+            </div>
+            <div id="modal-body">
+                <div class="loading">Loading real-time arrival times...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const stationNames = {
+            'AWE': 'AsiaWorld-Expo', 'AIR': 'Airport', 'TSY': 'Tsing Yi', 'KOW': 'Kowloon', 'HOK': 'Hong Kong',
+            'SUN': 'Sunny Bay', 'DIS': 'Disneyland Resort', 'LOW': 'Lo Wu', 'LMC': 'Lok Ma Chau', 'SHS': 'Sheung Shui',
+            'FAN': 'Fanling', 'TWO': 'Tai Wo', 'TAP': 'Tai Po Market', 'UNI': 'University', 'RAC': 'Racecourse',
+            'FOT': 'Fo Tan', 'SHT': 'Sha Tin', 'TAW': 'Tai Wai', 'KOT': 'Kowloon Tong', 'MKK': 'Mong Kok East',
+            'HUH': 'Hung Hom', 'EXC': 'Exhibition Centre', 'ADM': 'Admiralty', 'CHW': 'Chai Wan', 'HFC': 'Heng Fa Chuen',
+            'SKW': 'Shau Kei Wan', 'SWH': 'Sai Wan Ho', 'TAK': 'Tai Koo', 'QUB': 'Quarry Bay', 'NOP': 'North Point',
+            'FOH': 'Fortress Hill', 'TIH': 'Tin Hau', 'CAB': 'Causeway Bay', 'WAC': 'Wan Chai', 'CEN': 'Central',
+            'SHW': 'Sheung Wan', 'SYP': 'Sai Ying Pun', 'HKU': 'HKU', 'KET': 'Kennedy Town', 'TIK': 'Tiu Keng Leng',
+            'YAT': 'Yau Tong', 'LAT': 'Lam Tin', 'KWT': 'Kwun Tong', 'NTK': 'Ngau Tau Kok', 'KOB': 'Kowloon Bay',
+            'CHH': 'Choi Hung', 'DIH': 'Diamond Hill', 'WTS': 'Wong Tai Sin', 'LOF': 'Lok Fu', 'SKM': 'Shek Kip Mei',
+            'PRE': 'Prince Edward', 'MOK': 'Mong Kok', 'YMT': 'Yau Ma Tei', 'JOR': 'Jordan', 'TST': 'Tsim Sha Tsui',
+            'HOM': 'Ho Man Tin', 'WHA': 'Whampoa', 'WKS': 'Wu Kai Sha', 'MOS': 'Ma On Shan', 'HEO': 'Heng On',
+            'TSH': 'Tai Shui Hang', 'SHM': 'Shek Mun', 'CIO': 'City One', 'STW': 'Sha Tin Wai', 'CKT': 'Che Kung Temple',
+            'HIK': 'Hin Keng', 'KAT': 'Kai Tak', 'SUW': 'Sung Wong Toi', 'TKW': 'To Kwa Wan', 'ETS': 'East Tsim Sha Tsui',
+            'AUS': 'Austin', 'NAC': 'Nam Cheong', 'MEF': 'Mei Foo', 'TWW': 'Tsuen Wan West', 'KSR': 'Kam Sheung Road',
+            'YUL': 'Yuen Long', 'LOP': 'Long Ping', 'TIS': 'Tin Shui Wai', 'SIH': 'Siu Hong', 'TUM': 'Tuen Mun',
+            'TUC': 'Tung Chung', 'OLY': 'Olympic', 'LAK': 'Lai King', 'POA': 'Po Lam', 'HAH': 'Hang Hau',
+            'TKO': 'Tseung Kwan O', 'LHP': 'LOHAS Park', 'TSW': 'Tsuen Wan', 'TWH': 'Tai Wo Hau', 'KWH': 'Kwai Hing',
+            'KWF': 'Kwai Fong', 'LCK': 'Lai Chi Kok', 'CSW': 'Cheung Sha Wan', 'SSP': 'Sham Shui Po',
+            'OCP': 'Ocean Park', 'WCH': 'Wong Chuk Hang', 'LET': 'Lei Tung', 'SOH': 'South Horizons'
+        };
+
+        const lineNames = {
+            'AEL': 'Airport Express',
+            'DRL': 'Disneyland Resort Line',
+            'EAL': 'East Rail Line',
+            'ISL': 'Island Line',
+            'KTL': 'Kwun Tong Line',
+            'TML': 'Tuen Ma Line',
+            'TCL': 'Tung Chung Line',
+            'TKL': 'Tseung Kwan O Line',
+            'TWL': 'Tsuen Wan Line',
+            'SIL': 'South Island Line'
+        };
+
+        const lineOrder = ['AEL', 'DRL', 'EAL', 'ISL', 'KTL', 'TML', 'TCL', 'TKL', 'TWL', 'SIL'];
+
+        // Corrected and complete station lists in typical direction order (as of January 2026)
+        const lineStations = {
+            'AEL': ['HOK', 'KOW', 'TSY', 'AIR', 'AWE'],
+            'DRL': ['SUN', 'DIS'],
+            'EAL': ['ADM', 'EXC', 'HUH', 'MKK', 'KOT', 'TAW', 'SHT', 'FOT', 'UNI', 'TAP', 'TWO', 'FAN', 'SHS', 'LOW', 'LMC'],
+            'ISL': ['KET', 'HKU', 'SYP', 'SHW', 'CEN', 'ADM', 'WAC', 'CAB', 'TIH', 'FOH', 'NOP', 'QUB', 'TAK', 'SWH', 'SKW', 'HFC', 'CHW'],
+            'KTL': ['WHA', 'HOM', 'YMT', 'MOK', 'PRE', 'SKM', 'KOT', 'LOF', 'WTS', 'DIH', 'CHH', 'KOB', 'NTK', 'KWT', 'LAT', 'YAT', 'TIK'],
+            'TML': ['WKS', 'MOS', 'HEO', 'TSH', 'SHM', 'CIO', 'STW', 'CKT', 'TAW', 'HIK', 'DIH', 'KAT', 'SUW', 'TKW', 'HOM', 'HUH', 'ETS', 'AUS', 'NAC', 'MEF', 'TWW', 'KSR', 'YUL', 'LOP', 'TIS', 'SIH', 'TUM'],
+            'TCL': ['HOK', 'KOW', 'OLY', 'NAC', 'LAK', 'TSY', 'SUN', 'TUC'],
+            'TKL': ['NOP', 'QUB', 'YAT', 'TIK', 'TKO', 'HAH', 'POA', 'LHP'],
+            'TWL': ['CEN', 'ADM', 'TST', 'JOR', 'YMT', 'MOK', 'PRE', 'SSP', 'CSW', 'LCK', 'MEF', 'LAK', 'KWF', 'KWH', 'TWH', 'TSW'],
+            'SIL': ['ADM', 'OCP', 'WCH', 'LET', 'SOH']
+        };
+
+        const directions = {
+            'AEL': { up: 'Towards AsiaWorld-Expo', down: 'Towards Hong Kong' },
+            'DRL': { up: 'Towards Disneyland Resort', down: 'Towards Sunny Bay' },
+            'EAL': { up: 'Towards Lo Wu / Lok Ma Chau', down: 'Towards Admiralty' },
+            'ISL': { up: 'Towards Chai Wan', down: 'Towards Kennedy Town' },
+            'KTL': { up: 'Towards Tiu Keng Leng', down: 'Towards Whampoa' },
+            'TML': { up: 'Towards Tuen Mun', down: 'Towards Wu Kai Sha' },
+            'TCL': { up: 'Towards Tung Chung', down: 'Towards Hong Kong' },
+            'TKL': { up: 'Towards Po Lam / LOHAS Park', down: 'Towards North Point' },
+            'TWL': { up: 'Towards Tsuen Wan', down: 'Towards Central' },
+            'SIL': { up: 'Towards South Horizons', down: 'Towards Admiralty' }
+        };
+
+        const lineColors = {
+            'AEL': 'var(--color-ael)',
+            'DRL': 'var(--color-drl)',
+            'EAL': 'var(--color-eal)',
+            'ISL': 'var(--color-isl)',
+            'KTL': 'var(--color-ktl)',
+            'SIL': 'var(--color-sil)',
+            'TKL': 'var(--color-tkl)',
+            'TWL': 'var(--color-twl)',
+            'TML': 'var(--color-tml)',
+            'TCL': 'var(--color-tcl)'
+        };
+
+        let allStations = [];
+
+        function populateSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            lineOrder.forEach((line, index) => {
+                const lineDiv = document.createElement('div');
+
+                const header = document.createElement('div');
+                header.className = 'line-header';
+                header.style.backgroundColor = lineColors[line];
+                header.style.color = 'white';
+                header.textContent = lineNames[line];
+                header.onclick = () => {
+                    const list = header.nextElementSibling;
+                    list.classList.toggle('open');
+                };
+
+                const ul = document.createElement('ul');
+                ul.className = 'station-list';
+                if (index === 0) ul.classList.add('open'); // First line open by default
+
+                lineStations[line].forEach(sta => {
+                    const li = document.createElement('li');
+                    li.textContent = `${stationNames[sta] || sta} (${sta})`;
+                    li.dataset.line = line;
+                    li.dataset.sta = sta;
+                    li.onclick = () => {
+                        ul.classList.add('open');
+                        openModal(line, sta);
+                    };
+                    ul.appendChild(li);
+
+                    allStations.push({name: stationNames[sta] || sta, code: sta, line, element: li, ul: ul});
+                });
+
+                lineDiv.appendChild(header);
+                lineDiv.appendChild(ul);
+                sidebar.appendChild(lineDiv);
+            });
+        }
+
+        // Search functionality - now expands matching lines and scrolls to first match
+        document.getElementById('search-input').addEventListener('input', function(e) {
+            const query = e.target.value.toLowerCase().trim();
+
+            let firstMatch = null;
+
+            allStations.forEach(st => {
+                const matches = st.name.toLowerCase().includes(query) || st.code.toLowerCase().includes(query);
+                st.element.style.display = matches ? 'block' : 'none';
+
+                if (matches && !firstMatch) firstMatch = st.element;
+            });
+
+            const stationLists = document.querySelectorAll('.station-list');
+            if (query === '') {
+                allStations.forEach(st => st.element.style.display = 'block');
+                stationLists.forEach((ul, idx) => {
+                    ul.classList.toggle('open', idx === 0);
+                });
+            } else {
+                stationLists.forEach(ul => {
+                    let hasVisible = false;
+                    Array.from(ul.children).forEach(li => {
+                        if (li.style.display === 'block') hasVisible = true;
+                    });
+                    ul.classList.toggle('open', hasVisible);
+                });
+
+                // Auto-scroll to first matching station
+                if (firstMatch) {
+                    firstMatch.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            }
+        });
+
+        // Modal controls
+        const modal = document.getElementById('modal');
+        const closeModalBtn = document.getElementById('close-modal');
+
+        closeModalBtn.onclick = () => modal.style.display = 'none';
+        window.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };
+
+        let currentLine, currentSta, refreshInterval;
+
+        function openModal(line, sta) {
+            currentLine = line;
+            currentSta = sta;
+            document.getElementById('modal-title').textContent = `${stationNames[sta]} (${sta}) — ${lineNames[line]}`;
+            document.getElementById('modal-body').innerHTML = '<div class="loading">Loading real-time arrival times...</div>';
+            modal.style.display = 'flex';
+
+            fetchData();
+
+            if (refreshInterval) clearInterval(refreshInterval);
+            refreshInterval = setInterval(fetchData, 30000);
+        }
+
+        function fetchData() {
+            if (!currentLine || !currentSta) return;
+
+            const url = `https://rt.data.gov.hk/v1/transport/mtr/getSchedule.php?line=${currentLine}&sta=${currentSta}`;
+
+            fetch(url)
+                .then(res => res.json())
+                .then(data => {
+                    const body = document.getElementById('modal-body');
+                    body.innerHTML = '';
+
+                    if (data.status !== 1) {
+                        body.innerHTML = `<p style="color:red; text-align:center;">Error: ${data.message || 'Unknown'}</p>`;
+                        if (data.url) body.innerHTML += `<p style="text-align:center;"><a href="${data.url}" target="_blank">More information</a></p>`;
+                        return;
+                    }
+
+                    const key = `${currentLine}-${currentSta}`;
+                    const sched = data.data[key];
+
+                    if (!sched) {
+                        body.innerHTML = '<p style="text-align:center;">No schedule data available.</p>';
+                        return;
+                    }
+
+                    if (data.isdelay === 'Y') {
+                        const delay = document.createElement('p');
+                        delay.textContent = '⚠️ Service may be delayed.';
+                        delay.style.color = 'orange';
+                        delay.style.fontWeight = 'bold';
+                        delay.style.textAlign = 'center';
+                        body.appendChild(delay);
+                    }
+
+                    body.appendChild(createDirectionDiv('UP', directions[currentLine].up, sched.UP || []));
+                    body.appendChild(createDirectionDiv('DOWN', directions[currentLine].down, sched.DOWN || []));
+
+                    const ts = document.createElement('p');
+                    ts.className = 'timestamp';
+                    ts.textContent = `Last updated: ${sched.sys_time || data.sys_time}`;
+                    body.appendChild(ts);
+                })
+                .catch(err => {
+                    document.getElementById('modal-body').innerHTML = `<p style="color:red; text-align:center;">Network error: ${err.message}</p>`;
+                });
+        }
+
+        function createDirectionDiv(dir, label, trains) {
+            const div = document.createElement('div');
+            div.className = 'direction';
+
+            const h3 = document.createElement('h3');
+            h3.textContent = `${dir} Direction: ${label}`;
+            div.appendChild(h3);
+
+            if (!trains || trains.length === 0) {
+                div.innerHTML += '<p style="font-style:italic;">No upcoming trains.</p>';
+                return div;
+            }
+
+            trains.forEach(train => {
+                if (train.valid !== 'Y') return;
+
+                const tdiv = document.createElement('div');
+                tdiv.className = 'train-info';
+
+                const dest = stationNames[train.dest] || train.dest;
+                const ttnt = train.ttnt === '-' || train.ttnt === '0' ? 'Due' : `${train.ttnt} min`;
+                let text = `<strong>Platform ${train.plat}</strong> → ${dest} (${train.dest})<br>`;
+                text += `<strong>${ttnt}</strong> (${train.time.substring(11,16)})`;
+
+                if (currentLine === 'EAL' && train.timetype) {
+                    text += ` [${train.timetype === 'A' ? 'Arrival' : 'Departure'}]`;
+                }
+                if (currentLine === 'EAL' && train.route) {
+                    text += ` [Via ${train.route}]`;
+                }
+
+                tdiv.innerHTML = text;
+                div.appendChild(tdiv);
+            });
+
+            return div;
+        }
+
+        populateSidebar();
+    </script>
+</body>
+</html>
